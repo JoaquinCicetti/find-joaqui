@@ -2,7 +2,7 @@
 //
 // Names normally come from the PLACES radius table in src/data/panoramas.ts, so
 // anywhere that table doesn't cover shows up as "Unknown place". This writes an
-// explicit override onto the Redis media record instead, which that table then
+// explicit override onto the media record instead, which that table then
 // defers to.
 //
 // Only shots that resolve to nothing are touched. The hand-curated entries in
@@ -14,47 +14,44 @@
 //   node scripts/backfill-places.mjs --write   # actually writes
 //   node scripts/backfill-places.mjs --write --all   # ignore PLACES, geocode everything
 //
-// Reads the same env vars as api/_lib.ts. Put them in .env.local.
+// Talks to the live site: SITE_URL (default below) and, for --write,
+// ADMIN_PASSWORD from the environment.
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const MEDIA_KEY = 'joaqui:media'
 const WRITE = process.argv.includes('--write')
 const ALL = process.argv.includes('--all')
 
 // Nominatim's usage policy requires a real UA and no more than 1 req/sec.
-const UA = 'find-joaqui/1.0 (https://find-joaqui.vercel.app)'
+const UA = 'find-joaqui/1.0 (https://find.joaquincicetti.com.ar)'
 const THROTTLE_MS = 1200
 
-// --- env -------------------------------------------------------------------
-for (const line of readFileSync(join(root, '.env.local'), 'utf8').split('\n')) {
-  const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line)
-  if (m && !process.env[m[1]]) {
-    process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, '')
-  }
-}
-const URL_ = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL
-const TOKEN =
-  process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN
-if (!URL_ || !TOKEN) {
-  console.error('Missing UPSTASH_REDIS_REST_URL / _TOKEN (or KV_ equivalents).')
+// --- site API -------------------------------------------------------------
+const SITE = process.env.SITE_URL ?? 'https://find.joaquincicetti.com.ar'
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD
+if (WRITE && !ADMIN_PASSWORD) {
+  console.error('--write needs ADMIN_PASSWORD in the environment.')
   process.exit(1)
 }
 
-const redis = async (...cmd) => {
-  const res = await fetch(URL_, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
-    body: JSON.stringify(cmd),
-  })
-  if (!res.ok) throw new Error(`redis ${cmd[0]}: ${res.status} ${await res.text()}`)
-  return (await res.json()).result
+async function fetchMedia() {
+  const res = await fetch(`${SITE}/api/media`)
+  if (!res.ok) throw new Error(`GET /api/media: ${res.status}`)
+  const { media } = await res.json()
+  return media
 }
 
-const asObj = (v) => (typeof v === 'string' ? JSON.parse(v) : v)
+async function savePlace(id, place, country) {
+  const res = await fetch(`${SITE}/api/admin/place`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-admin-key': ADMIN_PASSWORD },
+    body: JSON.stringify({ id, place, country }),
+  })
+  if (!res.ok) throw new Error(`PUT /api/admin/place: ${res.status}`)
+}
 
 // --- the same GPS match the app does ---------------------------------------
 // Parsed out of the source rather than duplicated, so the two can't drift.
@@ -109,9 +106,7 @@ async function reverse(lat, lng) {
 }
 
 // --- run -------------------------------------------------------------------
-const map = (await redis('HGETALL', MEDIA_KEY)) ?? []
-const records = []
-for (let i = 0; i < map.length; i += 2) records.push(asObj(map[i + 1]))
+const records = await fetchMedia()
 
 const todo = records.filter(
   (r) =>
@@ -149,8 +144,6 @@ if (!WRITE) {
 }
 
 for (const { rec, hit } of results) {
-  const next = { ...rec, place: hit.place }
-  if (hit.country) next.country = hit.country
-  await redis('HSET', MEDIA_KEY, rec.id, JSON.stringify(next))
+  await savePlace(rec.id, hit.place, hit.country || undefined)
 }
 console.log(`\n✓ wrote ${results.length} place name(s)`)
