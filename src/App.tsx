@@ -39,7 +39,7 @@ const isCalibrate =
   (new URLSearchParams(window.location.search).has('calibrate') ||
     new URLSearchParams(window.location.search).has('admin'))
 
-// standalone leaderboard page (vercel.json rewrites /scoring to the SPA)
+// standalone leaderboard page (the server falls back to the SPA for /scoring)
 const isScoring =
   typeof window !== 'undefined' && window.location.pathname === '/scoring'
 

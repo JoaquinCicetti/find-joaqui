@@ -16,8 +16,8 @@ pnpm dev        # vite on :5173 + the API server on :8788
 
 The server keeps everything in `DATA_DIR` (default `.data`): `db.json` holds
 the media records, Joaqui's hiding spots and the leaderboard, and `media/`
-holds the images. Seed it from production with the migration below, or start
-empty and upload through `?admin`. Put `ADMIN_PASSWORD` in `.env.local`.
+holds the images. Copy it from the server (`/data/find-joaqui`) to work with real data, or
+start empty and upload through `?admin`. Put `ADMIN_PASSWORD` in `.env.local`.
 
 ## Runtime CMS
 
@@ -46,17 +46,6 @@ The `Dockerfile` builds the site and runs the server on port 8080 with
 `DATA_DIR=/data`; mount a volume there. It runs as an app in
 [the lab](https://github.com/JoaquinCicetti/portfolio), which deploys it with
 Coolify on push to `main`. Set `ADMIN_PASSWORD`.
-
-### Migrating from Vercel
-
-`scripts/migrate-from-vercel.mjs` copies the Upstash records and Blob files
-into a data folder and makes the display copies. It is safe to re-run, so run
-it again right before switching DNS to pick up recent scores:
-
-```bash
-node --env-file=.env.local scripts/migrate-from-vercel.mjs --dry
-node --env-file=.env.local scripts/migrate-from-vercel.mjs
-```
 
 ## Brand
 
