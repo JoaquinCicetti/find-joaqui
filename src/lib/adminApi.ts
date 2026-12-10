@@ -1,10 +1,9 @@
-import { upload } from '@vercel/blob/client'
 import exifr from 'exifr'
 import type { MediaKind, MediaRecord } from '../data/panoramas'
 import type { JoaquiLocation } from '../game/joaqui'
 
 // The shared secret lives in sessionStorage after login and rides on every
-// admin request (x-admin-key), or in clientPayload for the Blob token route.
+// admin request as x-admin-key.
 const KEY_STORE = 'joaqui-admin-key'
 export const getAdminKey = (): string =>
   sessionStorage.getItem(KEY_STORE) ?? ''
@@ -87,34 +86,6 @@ export async function readExif(file: File): Promise<ExifResult> {
   return { lat: gps?.latitude, lng: gps?.longitude, date }
 }
 
-// ---- Thumbnails (browser canvas — no sharp/sips in serverless) ----
-
-async function toJpegThumb(bitmap: ImageBitmap, maxDim: number): Promise<Blob> {
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
-  const w = Math.max(1, Math.round(bitmap.width * scale))
-  const h = Math.max(1, Math.round(bitmap.height * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('canvas unavailable')
-  ctx.drawImage(bitmap, 0, 0, w, h)
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('thumbnail failed'))),
-      'image/jpeg',
-      0.8,
-    ),
-  )
-}
-
-function extFor(file: File): string {
-  if (file.type === 'image/png') return 'png'
-  if (file.type === 'image/webp') return 'webp'
-  const m = file.name.match(/\.([a-z0-9]+)$/i)
-  return (m?.[1] ?? 'jpg').toLowerCase()
-}
-
 export interface UploadMeta {
   kind: MediaKind
   lat: number
@@ -123,74 +94,25 @@ export interface UploadMeta {
   date: string
 }
 
-/** Full upload: canvas thumbnails → 3 Blob uploads (browser→Blob direct, so no
- *  4.5 MB serverless cap) → persist the metadata row. Returns the new record. */
+/** Sends the original; the server stores it with its display copy and thumbnails. */
 export async function uploadMedia(
   file: File,
   meta: UploadMeta,
 ): Promise<MediaRecord> {
-  const key = getAdminKey()
-  const bitmap = await createImageBitmap(file)
-  let thumb: Blob
-  let micro: Blob
-  try {
-    ;[thumb, micro] = await Promise.all([
-      toJpegThumb(bitmap, 480),
-      toJpegThumb(bitmap, 128),
-    ])
-  } finally {
-    bitmap.close?.()
-  }
+  const form = new FormData()
+  form.set('file', file)
+  form.set('kind', meta.kind)
+  form.set('lat', String(meta.lat))
+  form.set('lng', String(meta.lng))
+  form.set('date', meta.date)
 
-  const id = crypto.randomUUID()
-  const dir = meta.kind === '360' ? 'panos' : 'photos'
-  const opts = {
-    access: 'public' as const,
-    handleUploadUrl: '/api/admin/blob-upload',
-    clientPayload: key,
-  }
-  const [orig, thumbRes, microRes] = await Promise.all([
-    upload(`${dir}/${id}.${extFor(file)}`, file, opts),
-    upload(`${dir}/thumbs/${id}.jpg`, thumb, opts),
-    upload(`${dir}/thumbs/micro/${id}.jpg`, micro, opts),
-  ])
-
-  const rec: MediaRecord = {
-    id,
-    kind: meta.kind,
-    file: file.name,
-    blobUrl: orig.url,
-    thumbUrl: thumbRes.url,
-    microUrl: microRes.url,
-    lat: meta.lat,
-    lng: meta.lng,
-    date: meta.date,
-  }
-  const res = await fetch('/api/admin/media', {
+  const res = await fetch('/api/admin/upload', {
     method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify(rec),
+    headers: { 'x-admin-key': getAdminKey() },
+    body: form,
   })
-  if (!res.ok) throw new Error(`save media failed (${res.status})`)
-
-  // Pay the image optimizer's transform cost here, once, instead of making the
-  // first visitor wait ~2s for it. Vercel generates each (url, width, quality)
-  // on first request — cold is ~1.9s, cached is ~0.3s — so a single throwaway
-  // request now keeps this shot fast for everyone until the cache TTL expires.
-  // Deliberately not awaited: a failure here costs nothing but a slow first view.
-  void fetch(displayUrlFor(rec), { headers: { Accept: 'image/webp,*/*' } }).catch(
-    () => {},
-  )
-
-  return rec
-}
-
-/** The optimizer URL the viewer will ask for. Mirrors displaySrc() in
- *  data/panoramas.ts, which can't be imported here without pulling the whole
- *  media module into the admin bundle. */
-function displayUrlFor(rec: MediaRecord): string {
-  const w = rec.kind === '360' ? 4096 : 3840
-  return `/_vercel/image?url=${encodeURIComponent(rec.blobUrl)}&w=${w}&q=82`
+  if (!res.ok) throw new Error(`upload failed (${res.status})`)
+  return res.json()
 }
 
 /** Aspect-ratio guess: equirectangular 360s are ~2:1. */

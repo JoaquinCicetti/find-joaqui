@@ -1,4 +1,6 @@
-export type MediaKind = '360' | 'photo'
+import type { MediaKind, MediaRecord } from '../../shared/media.ts'
+
+export type { MediaKind, MediaRecord }
 
 export interface MediaItem {
   id: string
@@ -10,62 +12,21 @@ export interface MediaItem {
   coords: [number, number]
   /** YYYY-MM */
   date: string
+  /** the downscaled copy the viewer loads */
   src: string
   thumb: string
   /** tiny thumb rendered inside the map marker */
   micro: string
 }
 
-/** One row from the runtime store (/api/media): raw coords + absolute Blob URLs. */
-export interface MediaRecord {
-  id: string
-  kind: MediaKind
-  file: string
-  blobUrl: string
-  thumbUrl: string
-  microUrl: string
-  lat: number
-  lng: number
-  /** YYYY-MM */
-  date: string
-  /** Manual place-name override; falls back to GPS matching when absent. */
-  place?: string
-  /** Country in English — localized for display by countryName() in i18n. */
-  country?: string
-}
-
-/** Blob URLs are already absolute — pass them through. Relative paths (dev
- *  placeholders) still get the deploy base path. */
+/** Absolute URLs pass through; site paths get the deploy base path. */
 export const asset = (path: string): string =>
   /^(https?:)?\/\//.test(path)
     ? path
     : `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
 
-/**
- * The image the viewer/stage should actually load: a downscaled, edge-cached
- * copy via Vercel's image optimizer (~30–70× smaller than the multi-MB
- * originals). 360s keep more width for sphere zoom; flat photos need less.
- * Only used in production builds (the optimizer isn't available under `vite dev`)
- * and only for http(s) Blob URLs.
- *
- * 4096 rather than 6144 for 360s: it halves the transfer (2.4 MB → 1.1 MB) and
- * most mobile GPUs cap `maxTextureSize` at 4096 anyway, so the extra width was
- * being thrown away by an OffscreenCanvas downscale on exactly the devices that
- * could least afford to download it.
- */
-export function displaySrc(item: MediaItem): string {
-  // `VITE_OPTIMIZED_IMAGES=1 pnpm dev` routes through the optimizer in dev too
-  // (vite.config.ts proxies /_vercel to production) so reveals can be judged
-  // at their real download size instead of on multi-MB originals.
-  const optimized =
-    import.meta.env.PROD || import.meta.env.VITE_OPTIMIZED_IMAGES === '1'
-  if (!optimized || !/^https?:\/\//.test(item.src)) {
-    return asset(item.src)
-  }
-  // 360s are zoomed into, so they need more pixels than a flat photo
-  const w = item.kind === '360' ? 4096 : 3840
-  return `/_vercel/image?url=${encodeURIComponent(item.src)}&w=${w}&q=82`
-}
+/** The image the viewer/stage loads: the WebP display copy made at upload. */
+export const displaySrc = (item: MediaItem): string => asset(item.src)
 
 /**
  * The instant stand-in shown while `displaySrc` downloads: the ~60 KB, 480px
@@ -75,10 +36,6 @@ export function displaySrc(item: MediaItem): string {
  * the reveal still felt like waiting for the picture to arrive. At 480px the
  * scene is recognisable immediately and the full-res reads as a sharpening
  * rather than an arrival, which is the whole point of the two-stage load.
- *
- * Deliberately not an optimizer URL either: the optimizer must fetch and decode
- * the multi-MB original before it can resize, so a cold small variant costs
- * about what a cold large one does.
  */
 export const lowSrc = (item: MediaItem): string => asset(item.thumb)
 
@@ -194,7 +151,7 @@ export function buildItems(records: MediaRecord[]): MediaItem[] {
         country: country ?? '',
         coords: [r.lng, r.lat] as [number, number],
         date: r.date,
-        src: r.blobUrl,
+        src: r.displayUrl,
         thumb: r.thumbUrl,
         micro: r.microUrl,
       }
