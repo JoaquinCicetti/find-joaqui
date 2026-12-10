@@ -11,60 +11,52 @@ distance for flat photos. Top scores land on a global leaderboard.
 
 ```bash
 pnpm install
-pnpm dev
+pnpm dev        # vite on :5173 + the API server on :8788
 ```
 
-The media and scores APIs (`api/*`) only run under Vercel. For full-stack local
-dev use `vercel dev` (loads `/api` + env vars); with plain `pnpm dev` there is
-no API — the globe shows the last cached library and the game falls back to
-localStorage scoring.
+The server keeps everything in `DATA_DIR` (default `.data`): `db.json` holds
+the media records, Joaqui's hiding spots and the leaderboard, and `media/`
+holds the images. Seed it from production with the migration below, or start
+empty and upload through `?admin`. Put `ADMIN_PASSWORD` in `.env.local`.
 
 ## Runtime CMS
 
-Media is **not** committed to git. Uploaded shots live in **Vercel Blob**;
-their metadata and Joaqui's hiding spots live in **Upstash Redis**. The site
-reads the whole library at runtime from `GET /api/media`, so a new upload is
-live immediately with no redeploy.
+Media is **not** committed to git. The site reads the whole library at runtime
+from `GET /api/media`, so a new upload is live immediately with no redeploy.
 
 ### Admin (upload + place Joaqui)
 
 Open the site with `?admin` (or `?calibrate`), then log in with `ADMIN_PASSWORD`:
 
-1. **Subir fotos** — drag in JPEG/PNG/WebP. GPS + date are read from EXIF in the
-   browser (editable, with manual entry when a shot has no GPS); thumbnails are
-   generated on a canvas; original + thumb + micro upload straight to Blob.
-2. **Place Joaqui** — step through shots (arrows / dropdown) and click where he
+1. **Subir fotos**: drag in JPEG/PNG/WebP. GPS + date are read from EXIF in the
+   browser (editable, with manual entry when a shot has no GPS). The server
+   stores the original plus a WebP display copy (4096 px for 360s, 3840 px for
+   photos), a 480 px thumb and a 128 px micro.
+2. **Place Joaqui**: step through shots (arrows / dropdown) and click where he
    hides. 360° panos store viewer angles (yaw/pitch), photos store normalized
    x/y. Placement saves to the server immediately (and keeps a localStorage
    draft as backup). Only placed shots are playable.
-3. **Borrar foto** removes a shot's record and its blobs.
+3. **Borrar foto** removes a shot's record and its files.
 4. New places: add the name to the `PLACES` list in `src/data/panoramas.ts`
    (images are matched to places by GPS distance at runtime).
 
-## Deploy (Vercel)
+## Deploy
 
-1. Import the repo in Vercel — Vite is auto-detected, no config needed.
-2. Add **Upstash Redis** and a **Blob** store from the Marketplace (Storage
-   tab). Redis accepts `UPSTASH_REDIS_REST_URL`/`_TOKEN` or `KV_REST_API_URL`/
-   `_TOKEN`; the Blob store sets `BLOB_READ_WRITE_TOKEN` automatically.
-3. Set `ADMIN_PASSWORD` (Environment Variables) — the shared secret for `?admin`.
-4. Without Redis the media/scores APIs return 503 (clients fall back to the
-   cached library / local scores).
+The `Dockerfile` builds the site and runs the server on port 8080 with
+`DATA_DIR=/data`; mount a volume there. It runs as an app in
+[the lab](https://github.com/JoaquinCicetti/portfolio), which deploys it with
+Coolify on push to `main`. Set `ADMIN_PASSWORD`.
 
-### One-time migration (existing git-committed images → Blob/Redis)
+### Migrating from Vercel
 
-Run **before** shipping the runtime read path, so `/api/media` is populated:
+`scripts/migrate-from-vercel.mjs` copies the Upstash records and Blob files
+into a data folder and makes the display copies. It is safe to re-run, so run
+it again right before switching DNS to pick up recent scores:
 
 ```bash
-vercel env pull .env                       # pulls BLOB_READ_WRITE_TOKEN + Redis creds
-node --env-file=.env scripts/migrate-to-blob.mjs --dry   # sanity check
-node --env-file=.env scripts/migrate-to-blob.mjs         # upload + seed Redis
+node --env-file=.env.local scripts/migrate-from-vercel.mjs --dry
+node --env-file=.env.local scripts/migrate-from-vercel.mjs
 ```
-
-It uploads every original + existing thumbnail to Blob and writes the records +
-`joaqui-locations.json` into Redis, reusing the same ids so placements carry
-over. Afterwards `public/panos`, `public/photos`, `src/data/manifest.ts`,
-`src/data/joaqui-locations.json`, and `scripts/sync-media.mjs` can be deleted.
 
 ## Brand
 
@@ -76,6 +68,6 @@ All colors live in `src/styles/global.css` under `@theme` — change
 - Vite + React + TypeScript, Tailwind CSS v4
 - MapLibre GL JS (globe projection) + OpenFreeMap vector tiles — no API keys
 - @photo-sphere-viewer/core + markers-plugin for the 360° stages (lazy-loaded)
-- Vercel serverless functions + Upstash Redis (leaderboard + media metadata)
-  and Vercel Blob (image storage) — runtime CMS, admin uploads via `?admin`
+- Hono on Node: one JSON file for media records, hiding spots and scores;
+  images on disk, resized with sharp at upload. Runtime CMS via `?admin`
 - Fraunces (display serif) · Manrope (UI) · IBM Plex Mono (coordinates)
