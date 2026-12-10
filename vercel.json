@@ -1,0 +1,12 @@
+{
+  "installCommand": "",
+  "buildCommand": "mkdir -p redirect-only",
+  "outputDirectory": "redirect-only",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "destination": "https://find.joaquincicetti.com.ar/:path*",
+      "permanent": true
+    }
+  ]
+}
