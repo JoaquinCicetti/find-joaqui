@@ -28,3 +28,4 @@ dist-ssr
 .originals-backup/
 .env*
 .claude
+.data
