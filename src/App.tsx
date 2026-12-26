@@ -10,6 +10,7 @@ import { LoaderOrb } from './components/LoaderOrb'
 import { type MediaItem, type Spot } from './data/panoramas'
 import { loadMedia, useMedia } from './data/mediaStore'
 import { playableItems, playableStats } from './game/joaqui'
+import { loadAnalytics } from './lib/analytics'
 import { onIdle, warmItem } from './lib/prefetch'
 import { LangProvider, useLang } from './i18n'
 
@@ -75,6 +76,9 @@ function urlFor(sel: Selection): string {
   const p = new URLSearchParams(window.location.search)
   p.delete('spot')
   p.delete('view')
+  // the tag says how this visitor arrived, not whoever they share the view with
+  p.delete('utm_source')
+  p.delete('utm_medium')
   if (sel.view) p.set('view', sel.view)
   else if (sel.spot) p.set('spot', sel.spot)
   const q = p.toString()
@@ -355,6 +359,7 @@ export default function App() {
   // load the runtime library once, for both the normal and calibrate branches
   useEffect(() => {
     loadMedia()
+    if (!isCalibrate) loadAnalytics()
   }, [])
   return (
     <LangProvider>

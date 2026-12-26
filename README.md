@@ -47,6 +47,12 @@ The `Dockerfile` builds the site and runs the server on port 8080 with
 [the lab](https://github.com/JoaquinCicetti/portfolio), which deploys it with
 Coolify on push to `main`. Set `ADMIN_PASSWORD`.
 
+## Analytics
+
+The lab's tracker counts visits, games started and finished, and saved scores,
+with no cookies and without the player's name. It is not loaded in admin mode,
+and on any host but the live one it sends nothing.
+
 ## Brand
 
 All colors live in `src/styles/global.css` under `@theme` — change
