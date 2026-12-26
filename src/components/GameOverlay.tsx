@@ -19,6 +19,7 @@ import {
   submitScore,
   type ScoreEntry,
 } from '../game/api'
+import { reportEvent } from '../lib/analytics'
 import { prefetchImage, warmPano } from '../lib/prefetch'
 import { useLang } from '../i18n'
 import { IconClose, IconSearch } from './icons'
@@ -73,6 +74,7 @@ export function GameOverlay({ onClose }: { onClose: () => void }) {
     setNow(Date.now())
     setDeadline(Date.now() + ROUND_SECONDS * 1000)
     setPhase('guess')
+    reportEvent('game-start')
   }
 
   const confirm = () => {
@@ -101,6 +103,7 @@ export function GameOverlay({ onClose }: { onClose: () => void }) {
       setPhase('guess')
     } else {
       setPhase('done')
+      reportEvent('game-finish', { score: total, seconds: timeUsed })
     }
   }
 
@@ -417,6 +420,7 @@ function DonePanel({
     setTop(top)
     setState(remote ? 'saved' : 'local')
     setCelebrate(true)
+    if (remote) reportEvent('score-saved', { score: total })
   }
   const clean = name.trim()
   const saved = state === 'saved' || state === 'local'
