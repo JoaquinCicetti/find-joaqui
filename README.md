@@ -26,7 +26,14 @@ from `GET /api/media`, so a new upload is live immediately with no redeploy.
 
 ### Admin (upload + place Joaqui)
 
-Open the site with `?admin` (or `?calibrate`), then log in with `ADMIN_PASSWORD`:
+Open the site with `?admin` (or `?calibrate`), then log in with `ADMIN_PASSWORD`.
+A login lasts twelve hours or until the server restarts. After five failed attempts
+in fifteen minutes the server refuses that visitor.
+
+With `ADMIN_TOTP_SECRET` set, the login also asks for a code from an authenticator
+app. It is optional: without it the password is enough. The lab's
+`infra/coolify/two-factor.sh find-joaqui` turns it on and off.
+
 
 1. **Subir fotos**: drag in JPEG/PNG/WebP. GPS + date are read from EXIF in the
    browser (editable, with manual entry when a shot has no GPS). The server
@@ -45,7 +52,7 @@ Open the site with `?admin` (or `?calibrate`), then log in with `ADMIN_PASSWORD`
 The `Dockerfile` builds the site and runs the server on port 8080 with
 `DATA_DIR=/data`; mount a volume there. It runs as an app in
 [the lab](https://github.com/JoaquinCicetti/portfolio), which deploys it with
-Coolify on push to `main`. Set `ADMIN_PASSWORD`.
+Coolify on push to `main`. Set `ADMIN_PASSWORD`; `pnpm test` runs the login's tests.
 
 ## Analytics
 

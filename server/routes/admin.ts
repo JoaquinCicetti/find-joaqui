@@ -1,6 +1,12 @@
 import { Hono } from 'hono'
 import { readJson } from '../json-body.ts'
-import { checkAdminKey, requireAdmin } from '../admin-auth.ts'
+import { checkLogin, requireAdmin, startSession, twoFactor } from '../admin-auth.ts'
+import {
+  clearLoginAttempts,
+  clientKey,
+  retryAfterSeconds,
+  takeLoginAttempt,
+} from '../login-limit.ts'
 import { removeMedia } from '../media-files.ts'
 import { readDatabase, updateDatabase } from '../store.ts'
 import { uploadRoute } from './upload.ts'
@@ -27,12 +33,21 @@ function cleanOverride(value: unknown): string | undefined {
 export function adminRoutes() {
   const app = new Hono()
 
+  app.get('/login', (c) => c.json({ twoFactor: twoFactor.enabled }))
+
   app.post('/login', async (c) => {
-    const { password } = await readJson(c)
-    if (!checkAdminKey(typeof password === 'string' ? password : undefined)) {
-      return c.json({ ok: false }, 401)
+    const client = clientKey(c)
+    if (!takeLoginAttempt(client)) {
+      c.header('Retry-After', String(retryAfterSeconds(client)))
+      return c.json({ error: 'too many attempts, try again later' }, 429)
     }
-    return c.json({ ok: true })
+    const { password, code } = await readJson(c)
+    if (!checkLogin(password, code)) {
+      const error = twoFactor.enabled ? 'wrong password or code' : 'wrong password'
+      return c.json({ error }, 401)
+    }
+    clearLoginAttempts(client)
+    return c.json({ key: startSession() })
   })
 
   app.use('*', requireAdmin)

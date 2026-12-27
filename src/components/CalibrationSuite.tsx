@@ -9,6 +9,7 @@ import {
   type JoaquiLocation,
 } from '../game/joaqui'
 import {
+  asksForCode,
   clearAdminKey,
   deleteMedia,
   getAdminKey,
@@ -32,17 +33,30 @@ export function CalibrationSuite() {
 
 function AdminLogin({ onDone }: { onDone: () => void }) {
   const [pw, setPw] = useState('')
-  const [err, setErr] = useState(false)
+  const [code, setCode] = useState('')
+  const [needsCode, setNeedsCode] = useState(false)
+  const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    asksForCode()
+      .then(setNeedsCode)
+      .catch(() => setNeedsCode(false))
+  }, [])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
-    setErr(false)
-    const ok = await login(pw)
+    setErr('')
+    const result = await login(pw, code)
     setBusy(false)
-    if (ok) onDone()
-    else setErr(true)
+    if (result === 'ok') onDone()
+    else if (result === 'blocked')
+      setErr('Demasiados intentos. Probá de nuevo en 15 minutos.')
+    else
+      setErr(
+        needsCode ? 'Contraseña o código incorrectos' : 'Contraseña incorrecta',
+      )
   }
 
   return (
@@ -60,10 +74,20 @@ function AdminLogin({ onDone }: { onDone: () => void }) {
           placeholder="Contraseña"
           className="glass-chip mt-4 w-full rounded-full px-4 py-2.5 text-sm outline-none focus:border-accent-soft"
         />
-        {err && <p className="mt-2 text-xs text-red-400">Contraseña incorrecta</p>}
+        {needsCode && (
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="Código de tu app"
+            className="glass-chip mt-3 w-full rounded-full px-4 py-2.5 text-sm outline-none focus:border-accent-soft"
+          />
+        )}
+        {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
         <button
           type="submit"
-          disabled={busy || !pw}
+          disabled={busy || !pw || (needsCode && !code)}
           className="btn-primary mt-4 w-full"
         >
           {busy ? '…' : 'Entrar'}

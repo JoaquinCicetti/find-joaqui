@@ -15,7 +15,8 @@
 //   node scripts/backfill-places.mjs --write --all   # ignore PLACES, geocode everything
 //
 // Talks to the live site: SITE_URL (default below) and, for --write,
-// ADMIN_PASSWORD from the environment.
+// ADMIN_PASSWORD from the environment, plus ADMIN_CODE, a fresh code from the
+// authenticator app, while two-factor is on.
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -44,10 +45,21 @@ async function fetchMedia() {
   return media
 }
 
-async function savePlace(id, place, country) {
+async function login() {
+  const res = await fetch(`${SITE}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: ADMIN_PASSWORD, code: process.env.ADMIN_CODE }),
+  })
+  if (!res.ok) throw new Error(`POST /api/admin/login: ${res.status}`)
+  const { key } = await res.json()
+  return key
+}
+
+async function savePlace(adminKey, id, place, country) {
   const res = await fetch(`${SITE}/api/admin/place`, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json', 'x-admin-key': ADMIN_PASSWORD },
+    headers: { 'content-type': 'application/json', 'x-admin-key': adminKey },
     body: JSON.stringify({ id, place, country }),
   })
   if (!res.ok) throw new Error(`PUT /api/admin/place: ${res.status}`)
@@ -106,6 +118,8 @@ async function reverse(lat, lng) {
 }
 
 // --- run -------------------------------------------------------------------
+// before geocoding, which takes longer than a code lasts
+const adminKey = WRITE ? await login() : null
 const records = await fetchMedia()
 
 const todo = records.filter(
@@ -144,6 +158,6 @@ if (!WRITE) {
 }
 
 for (const { rec, hit } of results) {
-  await savePlace(rec.id, hit.place, hit.country || undefined)
+  await savePlace(adminKey, rec.id, hit.place, hit.country || undefined)
 }
 console.log(`\n✓ wrote ${results.length} place name(s)`)
