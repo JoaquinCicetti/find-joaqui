@@ -2,26 +2,44 @@ import exifr from 'exifr'
 import type { MediaKind, MediaRecord } from '../data/panoramas'
 import type { JoaquiLocation } from '../game/joaqui'
 
-// The shared secret lives in sessionStorage after login and rides on every
-// admin request as x-admin-key.
+// Logging in earns a key that lasts twelve hours. It lives in sessionStorage and
+// rides on every admin request as x-admin-key.
 const KEY_STORE = 'joaqui-admin-key'
 export const getAdminKey = (): string =>
   sessionStorage.getItem(KEY_STORE) ?? ''
 const setAdminKey = (k: string) => sessionStorage.setItem(KEY_STORE, k)
 export const clearAdminKey = (): void => sessionStorage.removeItem(KEY_STORE)
 
-/** Verify the password server-side; on success, remember it for this tab. */
-export async function login(password: string): Promise<boolean> {
+export type LoginResult = 'ok' | 'wrong' | 'blocked'
+
+export async function asksForCode(): Promise<boolean> {
+  const res = await fetch('/api/admin/login')
+  const { twoFactor }: { twoFactor: boolean } = await res.json()
+  return twoFactor
+}
+
+/** On success, remembers the key for this tab. */
+export async function login(
+  password: string,
+  code: string,
+): Promise<LoginResult> {
   const res = await fetch('/api/admin/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ password, code }),
   })
-  if (res.ok) {
-    setAdminKey(password)
-    return true
-  }
-  return false
+  if (res.status === 429) return 'blocked'
+  if (!res.ok) return 'wrong'
+  const { key }: { key: string } = await res.json()
+  setAdminKey(key)
+  return 'ok'
+}
+
+/** The key expires, and a deploy ends it sooner: go back to the login then. */
+function loginAgainIfExpired(res: Response) {
+  if (res.status !== 401) return
+  clearAdminKey()
+  window.location.reload()
 }
 
 function authHeaders(): Record<string, string> {
@@ -37,6 +55,7 @@ export async function saveLocation(
     headers: authHeaders(),
     body: JSON.stringify({ id, loc }),
   })
+  loginAgainIfExpired(res)
   if (!res.ok) throw new Error(`save location failed (${res.status})`)
 }
 
@@ -51,6 +70,7 @@ export async function savePlace(
     headers: authHeaders(),
     body: JSON.stringify({ id, place, country }),
   })
+  loginAgainIfExpired(res)
   if (!res.ok) throw new Error(`save place failed (${res.status})`)
 }
 
@@ -59,6 +79,7 @@ export async function deleteMedia(id: string): Promise<void> {
     method: 'DELETE',
     headers: { 'x-admin-key': getAdminKey() },
   })
+  loginAgainIfExpired(res)
   if (!res.ok) throw new Error(`delete failed (${res.status})`)
 }
 
@@ -111,6 +132,7 @@ export async function uploadMedia(
     headers: { 'x-admin-key': getAdminKey() },
     body: form,
   })
+  loginAgainIfExpired(res)
   if (!res.ok) throw new Error(`upload failed (${res.status})`)
   return res.json()
 }
